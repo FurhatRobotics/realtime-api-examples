@@ -51,14 +51,20 @@ export const CONFIG = {
     audio: {
         sampleRate: 16000,
         vadThreshold: 0.02,
-        bufferSize: 160
+        bufferSize: 160,
+        sync: {
+            maxAudioLagSeconds: 0.35,
+            maxAudioLeadSeconds: 0.25,
+            maxHoldSeconds: 0.4,
+            correctionCooldownMs: 800
+        }
     },
     ux: {
         controlWidth: 340
     },
     eventThrottlers: {
-        "action.attend.headpose": 100,
-        "action.face.params": 20
+        "request.face.headpose": 100,
+        "request.face.params": 20
     },
     face: {
         paramAmplification: 1.0
@@ -67,7 +73,8 @@ export const CONFIG = {
         userSpeaking: false,
         userHeadpose: {yaw: 0, pitch: 0, roll: 0},
         userHeadposeHist: new UserHeadPoseHist(),
-        vadEnergy: 0
+        vadEnergy: 0,
+        latestCameraTimestamp: null
     },
     eventBus: new EventBus(),
     sendAudioManager: new SendAudioManager(),

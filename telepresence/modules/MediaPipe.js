@@ -12,28 +12,57 @@ export class MediaPipeManager {
         this.lastVideoTime = -1;
         this.results = undefined;
         this.sendingAnimations = false;
+        this.mediaStream = null;
+        this.videoDeviceId = "";
+        this.initPromise = null;
+    }
+
+    async setVideoDevice(deviceId) {
+        this.videoDeviceId = deviceId;
+        if (this.webcamRunning) {
+            this.webcamRunning = false;
+            this.stopWebcamStream();
+            this.webcamRunning = true;
+            await this.startWebcam();
+        }
     }
 
     async init() {
-        const filesetResolver = await FilesetResolver.forVisionTasks(
-            "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3/wasm"
-        );
-        this.faceLandmarker = await FaceLandmarker.createFromOptions(filesetResolver, {
-            baseOptions: {
-                modelAssetPath: `https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task`,
-                delegate: "GPU"
-            },
-            outputFaceBlendshapes: true,
-            outputFacialTransformationMatrixes: true,
-            runningMode: this.runningMode,
-            numFaces: 1
-        });
+        if (this.faceLandmarker) {
+            this.sendHeadpose(0, 0, 0);
+            return;
+        }
+        if (this.initPromise) {
+            return this.initPromise;
+        }
 
-        this.drawingUtils = new DrawingUtils(document.getElementById("webcam_overlay").getContext("2d"));
-        this.sendHeadpose(0, 0, 0); 
+        this.initPromise = (async () => {
+            const filesetResolver = await FilesetResolver.forVisionTasks(
+                "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3/wasm"
+            );
+            this.faceLandmarker = await FaceLandmarker.createFromOptions(filesetResolver, {
+                baseOptions: {
+                    modelAssetPath: `https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task`,
+                    delegate: "GPU"
+                },
+                outputFaceBlendshapes: true,
+                outputFacialTransformationMatrixes: true,
+                runningMode: this.runningMode,
+                numFaces: 1
+            });
+
+            this.drawingUtils = new DrawingUtils(document.getElementById("webcam_overlay").getContext("2d"));
+            this.sendHeadpose(0, 0, 0);
+        })();
+
+        try {
+            await this.initPromise;
+        } finally {
+            this.initPromise = null;
+        }
     }
 
-    enableTracking() {
+    async enableTracking() {
         if (!this.faceLandmarker) {
             console.log("Wait! faceLandmarker not loaded yet.");
             return;
@@ -41,25 +70,48 @@ export class MediaPipeManager {
         if (this.webcamRunning) return;
         this.webcamRunning = true;
         this.sendingAnimations = true;
-        this.startWebcam();
+        try {
+            await this.startWebcam();
+        } catch (error) {
+            this.webcamRunning = false;
+            this.sendingAnimations = false;
+            throw error;
+        }
     }
 
     disableTracking() {
         if (!this.webcamRunning) return;
         this.webcamRunning = false;
         this.sendingAnimations = false;
+        this.stopWebcamStream();
         CONFIG.state.userHeadposeHist.reset(0, 0, 0);
+        CONFIG.eventBus.send("request.face.reset");
         this.sendHeadpose(0, 0, 0);
     }
 
-    startWebcam() {
-        const constraints = { video: true };
+    async startWebcam() {
+        const videoConstraints = this.videoDeviceId
+            ? { deviceId: { exact: this.videoDeviceId } }
+            : true;
+        const constraints = { video: videoConstraints };
         const webcamVideo = document.getElementById("webcam");
 
-        navigator.mediaDevices.getUserMedia(constraints).then((stream) => {
-            webcamVideo.srcObject = stream;
-            webcamVideo.addEventListener("loadeddata", () => this.predictWebcam());
-        });
+        const stream = await navigator.mediaDevices.getUserMedia(constraints);
+        this.mediaStream = stream;
+        webcamVideo.srcObject = stream;
+        webcamVideo.onloadeddata = () => this.predictWebcam();
+    }
+
+    stopWebcamStream() {
+        const webcamVideo = document.getElementById("webcam");
+        if (this.mediaStream) {
+            this.mediaStream.getTracks().forEach(track => track.stop());
+            this.mediaStream = null;
+        }
+        if (webcamVideo) {
+            webcamVideo.srcObject = null;
+        }
+        this.lastVideoTime = -1;
     }
 
     async predictWebcam() {

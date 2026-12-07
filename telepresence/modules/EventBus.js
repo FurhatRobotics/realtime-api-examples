@@ -10,6 +10,10 @@ export class EventBus {
             if (data.access) {
                 this.send("request.users.start");
                 this.send("request.camera.start");
+                this.emit('connection.success');
+            } else {
+                this.emit('connection.error', { reason: 'Authentication failed' });
+                this.disconnect();
             }
         });
     }
@@ -20,8 +24,6 @@ export class EventBus {
         this.socket.onopen = () => {
             console.log('EventBus WebSocket connected');
             this.send("request.auth", {key: getAuthKey()});
-            // Emit connection success event
-            this.emit('connection.success');
         };
 
         this.socket.onclose = (event) => {

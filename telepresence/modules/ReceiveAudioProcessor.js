@@ -42,7 +42,13 @@ class ReceiveAudioProcessor extends AudioWorkletProcessor {
         super();
         this.audioBuffer = new CircularBuffer(8192);
         this.port.onmessage = (event) => {
-            this.audioBuffer.write(event.data);
+            if (event.data && event.data.type === "clear") {
+                this.audioBuffer = new CircularBuffer(8192);
+            } else if (event.data && event.data.type === "audio") {
+                this.audioBuffer.write(event.data.data);
+            } else {
+                this.audioBuffer.write(event.data);
+            }
         };
     }
 

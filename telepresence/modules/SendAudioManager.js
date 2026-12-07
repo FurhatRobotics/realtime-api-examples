@@ -9,6 +9,15 @@ export class SendAudioManager {
         this.sendAudioCheckbox = document.getElementById("sendAudioCheckbox");
         this.audioBuffer = [];
         this.sendingAudioData = false;
+        this.audioDeviceId = "";
+    }
+
+    async setAudioDevice(deviceId) {
+        this.audioDeviceId = deviceId;
+        if (this.sendingAudio) {
+            this.stopSendAudio();
+            await this.startSendAudio();
+        }
     }
 
     async startSendAudio() {
@@ -16,7 +25,10 @@ export class SendAudioManager {
         this.sendAudioContext = new AudioContext({ sampleRate: 16000 });
         await this.sendAudioContext.audioWorklet.addModule('./modules/SendAudioProcessor.js');
 
-        this.mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const audioConstraints = this.audioDeviceId
+            ? { deviceId: { exact: this.audioDeviceId } }
+            : true;
+        this.mediaStream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
         const source = this.sendAudioContext.createMediaStreamSource(this.mediaStream);
         this.sendWorkletNode = new AudioWorkletNode(this.sendAudioContext, 'SendAudioProcessor');
 
@@ -103,9 +115,9 @@ export class SendAudioManager {
         this.updateVadIndicator();
     }
 
-    toggleSendAudio(enable) {
+    async toggleSendAudio(enable) {
         if (enable) {
-            this.startSendAudio();
+            await this.startSendAudio();
         } else {
             this.stopSendAudio();
         }
@@ -119,4 +131,3 @@ export class SendAudioManager {
         // No longer needed, handled in main.js
     }
 }
-
