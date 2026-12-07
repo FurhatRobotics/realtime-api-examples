@@ -5,18 +5,16 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Furhat Telepresence</title>
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="style.css?v=4">
 </head>
 
-<body></body>
+<body>
 
     <div id="controls">
-        <div class="panel-section">
-            <label for="ipInput" class="panel-label">Furhat Address:</label>
-            <input id="ipInput" type="text" value="127.0.0.1" class="panel-input"/>
-            <label for="authKeyInput" class="panel-label">Realtime API Auth Key:</label>
-            <input id="authKeyInput" type="text" class="panel-input"/>
+        <div class="panel-section connection-section">
             <button id="connectButton" class="panel-button">Connect</button>
+            <div id="connectionSummary" class="connection-summary" hidden></div>
+            <button id="disconnectButton" class="panel-button secondary-button" hidden>Disconnect</button>
         </div>
         <div class="panel-section">
             <div class="webcam-container">
@@ -24,6 +22,16 @@
                 <canvas id="webcam_overlay"></canvas>
             </div>
             <div id="vadLevelIndicator"></div>
+        </div>
+        <div class="panel-section">
+            <label for="cameraSelect" class="panel-label">Camera:</label>
+            <select id="cameraSelect" class="panel-input">
+                <option value="">Default camera</option>
+            </select>
+            <label for="microphoneSelect" class="panel-label">Microphone:</label>
+            <select id="microphoneSelect" class="panel-input">
+                <option value="">Default microphone</option>
+            </select>
         </div>
         <div class="panel-section">
             <label class="panel-checkbox">
@@ -46,11 +54,28 @@
     </div>
 
     <div id="robotcam_container">
-        <img id="robotcam"/>
+        <img id="robotcam" hidden/>
         <canvas id="robotcam_overlay"></canvas>
+        <div id="robotcamStatus">Not connected</div>
     </div>
 
-    <script type="module" src="main.js"></script>
+    <div id="connectionDialog" class="modal-backdrop" hidden>
+        <form id="connectionForm" class="modal-panel">
+            <div class="modal-header">
+                <h1>Connect to Furhat</h1>
+                <button id="cancelConnectionButton" class="icon-button" type="button" aria-label="Close connection dialog">&times;</button>
+            </div>
+            <label for="ipInput" class="panel-label">Furhat Address</label>
+            <input id="ipInput" type="text" value="127.0.0.1" class="panel-input" autocomplete="off" required/>
+            <label for="authKeyInput" class="panel-label">Realtime API Auth Key</label>
+            <input id="authKeyInput" type="text" class="panel-input" autocomplete="off"/>
+            <div class="modal-actions">
+                <button id="connectionSubmitButton" class="panel-button" type="button">Connect</button>
+            </div>
+        </form>
+    </div>
+
+    <script type="module" src="main.js?v=21"></script>
 
 </body>
 </html>

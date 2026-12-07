@@ -1,0 +1,949 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Furhat Recorder</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f5f7fa;
+      --panel: #fff;
+      --text: #101828;
+      --muted: #667085;
+      --border: #d0d5dd;
+      --soft: #eef2f6;
+      --accent: #0f766e;
+      --accent-dark: #115e59;
+      --danger: #b42318;
+      --ok: #067647;
+      --shadow: 0 16px 38px rgba(15, 23, 42, .08);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--text); }
+    main { width: min(1320px, calc(100vw - 28px)); margin: 0 auto; padding: 18px 0 24px; }
+    header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: end; margin-bottom: 14px; }
+    h1 { margin: 0; font-size: 24px; line-height: 1.15; letter-spacing: 0; }
+    .subhead { margin-top: 4px; color: var(--muted); font-size: 13px; }
+    .status-strip { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 14px; white-space: nowrap; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: #98a2b3; box-shadow: 0 0 0 4px rgba(152, 162, 179, .16); }
+    .dot.connected { background: var(--ok); box-shadow: 0 0 0 4px rgba(6, 118, 71, .16); }
+    .dot.recording { background: var(--danger); box-shadow: 0 0 0 4px rgba(180, 35, 24, .16); }
+
+    .tabs { display: inline-flex; gap: 4px; padding: 4px; margin-bottom: 14px; background: var(--soft); border: 1px solid var(--border); border-radius: 8px; }
+    .tab-button { min-height: 36px; padding: 7px 12px; color: var(--muted); background: transparent; border-radius: 6px; font-weight: 750; }
+    .tab-button:hover { background: #e4e9f0; color: var(--text); }
+    .tab-button.active { color: #fff; background: var(--accent); }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow); overflow: hidden; }
+    .topbar { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(150px, .75fr) auto; gap: 12px; align-items: end; padding: 14px; margin-bottom: 14px; }
+    label { display: grid; gap: 6px; color: var(--muted); font-size: 13px; font-weight: 650; }
+    input { width: 100%; border: 1px solid var(--border); border-radius: 6px; background: #fff; color: var(--text); font: inherit; min-height: 40px; padding: 8px 10px; outline: none; }
+    input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(15, 118, 110, .14); }
+    button { border: 0; border-radius: 6px; background: var(--accent); color: #fff; min-height: 40px; padding: 9px 13px; font: inherit; font-weight: 750; cursor: pointer; white-space: nowrap; }
+    button:hover { background: var(--accent-dark); }
+    button.secondary { color: var(--text); background: var(--soft); border: 1px solid var(--border); }
+    button.secondary:hover { background: #e4e9f0; }
+    button.danger { background: var(--danger); }
+    button:disabled, button:disabled:hover { background: #b8c0cc; color: #fff; cursor: not-allowed; }
+
+    .recording-layout { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(340px, .85fr); gap: 14px; align-items: start; }
+    .recordings-layout { display: grid; grid-template-columns: minmax(320px, .7fr) minmax(0, 1.55fr); gap: 14px; align-items: start; }
+    .stack { display: grid; gap: 14px; }
+    .canvas-wrap, .video-wrap { background: #111827; aspect-ratio: var(--camera-aspect, 16 / 9); width: 100%; display: grid; place-items: center; overflow: hidden; }
+    canvas, video { width: 100%; height: 100%; display: block; background: #111827; }
+    video { object-fit: contain; }
+    .playback-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, .45fr); align-items: stretch; }
+    .dialog-view { border-left: 1px solid var(--border); min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); background: #fff; }
+    .dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--border); color: var(--muted); font-size: 13px; font-weight: 650; }
+    .dialog-list { max-height: 430px; overflow: auto; }
+    .dialog-turn { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 9px 12px; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: #fff; color: var(--text); text-align: left; white-space: normal; min-height: 0; }
+    .dialog-turn:hover, .dialog-turn.active { background: #edf7f5; color: var(--text); }
+    .dialog-speaker { display: block; color: var(--muted); font-size: 11px; font-weight: 750; text-transform: uppercase; }
+    .dialog-text { display: block; margin-top: 2px; font-size: 13px; line-height: 1.3; font-weight: 550; }
+    .dialog-time { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+    .waveform-wrap { padding: 12px 14px 14px; border-top: 1px solid var(--border); background: #fff; }
+    .waveform-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; color: var(--muted); font-size: 13px; font-weight: 650; }
+    .waveform-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+    .waveform-zoom { width: min(180px, 28vw); min-height: 24px; padding: 0; accent-color: var(--accent); }
+    .icon-button { min-height: 30px; min-width: 32px; padding: 5px 8px; }
+    .waveform-canvas { width: 100%; height: 180px; border: 1px solid var(--border); border-radius: 6px; background: #f8fafc; cursor: pointer; }
+
+    .section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--border); }
+    .section-head h2 { margin: 0; font-size: 15px; line-height: 1.2; }
+    .section-head span { color: var(--muted); font-size: 13px; }
+    .recorder-controls { display: grid; gap: 12px; padding: 12px 14px; }
+    .button-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .toggle-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+    .toggle { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; font-weight: 650; user-select: none; }
+    .toggle input { width: 16px; height: 16px; min-height: 16px; accent-color: var(--accent); }
+
+    .metrics { padding: 12px 14px; display: grid; gap: 9px; }
+    .metric { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--border); padding-bottom: 8px; font-size: 14px; }
+    .metric:last-child { border-bottom: 0; padding-bottom: 0; }
+    .metric span:first-child { color: var(--muted); font-weight: 650; }
+    .metric span:last-child { text-align: right; font-variant-numeric: tabular-nums; min-width: 0; overflow-wrap: anywhere; }
+
+    .recordings { max-height: 620px; overflow: auto; }
+    .recordings-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+    .selection-count { color: var(--muted); font-size: 13px; white-space: nowrap; }
+    .recording-item { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--border); background: #fff; color: var(--text); min-height: 0; font-weight: 650; }
+    .recording-item:hover, .recording-item.active { background: #edf7f5; color: var(--text); }
+    .recording-item.selected { background: #f0f9ff; }
+    .recording-select { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 10px; align-items: center; min-width: 0; cursor: pointer; }
+    .recording-select input { width: 16px; height: 16px; min-height: 16px; accent-color: var(--accent); }
+    .recording-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .recording-meta { color: var(--muted); font-size: 12px; font-weight: 500; }
+    .empty { padding: 18px 14px; color: var(--muted); font-size: 14px; }
+    .log { padding: 12px 14px; max-height: 260px; overflow: auto; }
+    .log-entry { display: grid; gap: 3px; padding: 8px 0; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted); }
+    .log-entry:first-child { border-top: 0; }
+    .log-entry strong { color: var(--text); font-size: 13px; }
+
+    @media (max-width: 980px) {
+      header, .topbar, .recording-layout, .recordings-layout { grid-template-columns: 1fr; }
+      .playback-grid { grid-template-columns: 1fr; }
+      .dialog-view { border-left: 0; border-top: 1px solid var(--border); }
+      .status-strip { justify-self: start; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <h1>Furhat Recorder</h1>
+        <div class="subhead">Server-side recording to timestamped folders with local playback.</div>
+      </div>
+      <div class="status-strip"><span id="statusDot" class="dot"></span><span id="statusText">Disconnected</span></div>
+    </header>
+
+    <nav class="tabs" aria-label="Views">
+      <button id="recordTab" class="tab-button active" type="button">Recording</button>
+      <button id="recordingsTab" class="tab-button" type="button">Recordings</button>
+    </nav>
+
+    <section id="recordPanel" class="tab-panel active">
+      <section class="panel topbar">
+        <label>Robot IP <input id="robotIp" placeholder="192.168.1.100" autocomplete="off"></label>
+        <label>Auth key <input id="authKey" type="password"></label>
+        <button id="connectButton" type="button">Connect Preview</button>
+      </section>
+
+      <section class="recording-layout">
+        <div class="stack">
+          <section class="panel">
+            <div class="section-head">
+              <h2>Live Camera</h2>
+              <span id="authStatus">Not authenticated</span>
+            </div>
+            <div class="canvas-wrap" id="cameraCanvasWrap"><canvas id="cameraCanvas" width="1280" height="720"></canvas></div>
+          </section>
+        </div>
+
+        <div class="stack">
+          <section class="panel">
+            <div class="section-head">
+              <h2>Recording Controls</h2>
+            </div>
+            <div class="recorder-controls">
+              <div class="button-row">
+                <button id="startButton" type="button" disabled>Start Record</button>
+                <button id="stopButton" type="button" class="danger" disabled>Stop</button>
+              </div>
+              <div class="toggle-row">
+                <label class="toggle"><input id="dialogToggle" type="checkbox"> Dialog</label>
+                <label class="toggle"><input id="attentionToggle" type="checkbox"> Attention</label>
+                <label class="toggle"><input id="usersToggle" type="checkbox"> Users</label>
+              </div>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="section-head">
+              <h2>Recorder</h2>
+              <span id="backendStatus">Idle</span>
+            </div>
+            <div class="metrics">
+              <div class="metric"><span>Output</span><span id="outputStatus">-</span></div>
+              <div class="metric"><span>Duration</span><span id="durationStatus">00:00</span></div>
+              <div class="metric"><span>Frames</span><span id="frameStatus">0</span></div>
+              <div class="metric"><span>Audio chunks</span><span id="audioStatus">0</span></div>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="section-head"><h2>Events</h2><span id="eventCount">0</span></div>
+            <div id="eventLog" class="log"></div>
+          </section>
+        </div>
+      </section>
+    </section>
+
+    <section id="recordingsPanel" class="tab-panel">
+      <section class="recordings-layout">
+        <section class="panel">
+          <div class="section-head">
+            <h2>Recordings</h2>
+            <div class="recordings-actions">
+              <span id="selectedCount" class="selection-count">0 selected</span>
+              <button id="deleteRecordingsButton" type="button" class="danger" disabled>Delete</button>
+              <button id="refreshRecordingsButton" type="button" class="secondary">Refresh</button>
+            </div>
+          </div>
+          <div id="recordingsList" class="recordings"><div class="empty">No recordings found.</div></div>
+        </section>
+
+        <section class="panel">
+          <div class="section-head">
+            <h2>Playback</h2>
+            <span id="playbackTitle">Select a recording</span>
+          </div>
+          <div class="playback-grid">
+            <div class="video-wrap"><video id="playbackVideo" controls></video></div>
+            <aside class="dialog-view">
+              <div class="dialog-head"><span>Dialog</span><span id="dialogStatus">Select a recording</span></div>
+              <div id="dialogList" class="dialog-list"><div class="empty">No dialog loaded.</div></div>
+            </aside>
+          </div>
+          <div class="waveform-wrap">
+            <div class="waveform-head">
+              <span>Audio tracks</span>
+              <div class="waveform-controls">
+                <button id="waveformZoomOut" type="button" class="secondary icon-button">-</button>
+                <input id="waveformZoom" class="waveform-zoom" type="range" min="1" max="16" step="0.25" value="1">
+                <button id="waveformZoomIn" type="button" class="secondary icon-button">+</button>
+                <button id="waveformZoomReset" type="button" class="secondary">Reset</button>
+              </div>
+            </div>
+            <canvas id="waveformCanvas" class="waveform-canvas"></canvas>
+          </div>
+        </section>
+      </section>
+    </section>
+  </main>
+
+  <script>
+    const elements = {
+      recordTab: document.getElementById('recordTab'),
+      recordingsTab: document.getElementById('recordingsTab'),
+      recordPanel: document.getElementById('recordPanel'),
+      recordingsPanel: document.getElementById('recordingsPanel'),
+      robotIp: document.getElementById('robotIp'),
+      authKey: document.getElementById('authKey'),
+      connectButton: document.getElementById('connectButton'),
+      startButton: document.getElementById('startButton'),
+      stopButton: document.getElementById('stopButton'),
+      dialogToggle: document.getElementById('dialogToggle'),
+      attentionToggle: document.getElementById('attentionToggle'),
+      usersToggle: document.getElementById('usersToggle'),
+      statusDot: document.getElementById('statusDot'),
+      statusText: document.getElementById('statusText'),
+      authStatus: document.getElementById('authStatus'),
+      backendStatus: document.getElementById('backendStatus'),
+      outputStatus: document.getElementById('outputStatus'),
+      durationStatus: document.getElementById('durationStatus'),
+      frameStatus: document.getElementById('frameStatus'),
+      audioStatus: document.getElementById('audioStatus'),
+      recordingsList: document.getElementById('recordingsList'),
+      refreshRecordingsButton: document.getElementById('refreshRecordingsButton'),
+      deleteRecordingsButton: document.getElementById('deleteRecordingsButton'),
+      selectedCount: document.getElementById('selectedCount'),
+      playbackVideo: document.getElementById('playbackVideo'),
+      playbackTitle: document.getElementById('playbackTitle'),
+      dialogList: document.getElementById('dialogList'),
+      dialogStatus: document.getElementById('dialogStatus'),
+      waveformCanvas: document.getElementById('waveformCanvas'),
+      waveformZoom: document.getElementById('waveformZoom'),
+      waveformZoomIn: document.getElementById('waveformZoomIn'),
+      waveformZoomOut: document.getElementById('waveformZoomOut'),
+      waveformZoomReset: document.getElementById('waveformZoomReset'),
+      cameraCanvasWrap: document.getElementById('cameraCanvasWrap'),
+      cameraCanvas: document.getElementById('cameraCanvas'),
+      eventLog: document.getElementById('eventLog'),
+      eventCount: document.getElementById('eventCount')
+    };
+
+    const ctx = elements.cameraCanvas.getContext('2d');
+    const waveformCtx = elements.waveformCanvas.getContext('2d');
+    let socket = null;
+    let authenticated = false;
+    let selectedRecording = '';
+    const selectedRecordings = new Set();
+    let waveformData = null;
+    let waveformMessage = 'Select a recording';
+    let waveformRequest = 0;
+    let waveformZoom = 1;
+    let dialogTurns = [];
+    let dialogRequest = 0;
+    let events = 0;
+    let lastBackendError = '';
+
+    drawPlaceholder();
+    if (location.hostname && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
+      elements.robotIp.value = location.hostname;
+    }
+
+    elements.recordTab.addEventListener('click', () => showTab('record'));
+    elements.recordingsTab.addEventListener('click', () => showTab('recordings'));
+    elements.connectButton.addEventListener('click', () => socket ? disconnectPreview() : connectPreview());
+    elements.startButton.addEventListener('click', startRecording);
+    elements.stopButton.addEventListener('click', stopRecording);
+    elements.refreshRecordingsButton.addEventListener('click', loadRecordings);
+    elements.deleteRecordingsButton.addEventListener('click', deleteSelectedRecordings);
+    elements.waveformCanvas.addEventListener('click', seekFromWaveform);
+    elements.waveformCanvas.addEventListener('wheel', zoomWaveformFromWheel, { passive: false });
+    elements.waveformZoom.addEventListener('input', () => setWaveformZoom(Number(elements.waveformZoom.value)));
+    elements.waveformZoomIn.addEventListener('click', () => setWaveformZoom(waveformZoom * 1.5));
+    elements.waveformZoomOut.addEventListener('click', () => setWaveformZoom(waveformZoom / 1.5));
+    elements.waveformZoomReset.addEventListener('click', () => setWaveformZoom(1));
+    setInterval(refreshStatus, 700);
+    setInterval(loadRecordings, 5000);
+    loadRecordings();
+    requestAnimationFrame(drawWaveformLoop);
+
+    function showTab(tab) {
+      const recordings = tab === 'recordings';
+      elements.recordTab.classList.toggle('active', !recordings);
+      elements.recordingsTab.classList.toggle('active', recordings);
+      elements.recordPanel.classList.toggle('active', !recordings);
+      elements.recordingsPanel.classList.toggle('active', recordings);
+      if (recordings) loadRecordings();
+    }
+
+    function robotAddress() {
+      const raw = elements.robotIp.value.trim();
+      if (!raw) throw new Error('Enter robot IP');
+
+      if (/^wss?:\/\//i.test(raw)) {
+        const url = new URL(raw);
+        if (!url.port) url.port = '9000';
+        if (!url.pathname || url.pathname === '/') url.pathname = '/v1/events';
+        return url.toString();
+      }
+
+      const urlText = /^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `http://${raw}`;
+      const url = new URL(urlText);
+      if (!url.hostname) throw new Error('Enter robot IP');
+      return url.hostname;
+    }
+
+    function previewUrl() {
+      const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      return `${protocol}//${location.host}/api/preview`;
+    }
+
+    function connectPreview() {
+      let address;
+      try { address = robotAddress(); } catch (error) { setStatus(error.message); return; }
+      const url = previewUrl();
+      socket = new WebSocket(url);
+      setStatus('Connecting');
+      socket.addEventListener('open', () => {
+        setStatus('Authenticating');
+        elements.connectButton.textContent = 'Disconnect';
+        sendPreview({
+          type: 'connect',
+          robot_ip: address,
+          auth_key: elements.authKey.value
+        });
+      });
+      socket.addEventListener('message', (event) => {
+        let data;
+        try { data = JSON.parse(event.data); } catch { return; }
+        if (data.type === 'response.auth') {
+          authenticated = data.access === true;
+          elements.authStatus.textContent = authenticated ? `Authenticated (${data.scope || 'unknown'})` : 'Denied';
+          elements.startButton.disabled = !authenticated;
+          if (authenticated) {
+            setStatus('Preview connected', 'connected');
+            logEvent('preview.auth', 'access granted');
+          }
+          return;
+        }
+        if (data.type === 'backend.error') {
+          authenticated = false;
+          elements.startButton.disabled = true;
+          elements.authStatus.textContent = 'Denied';
+          setStatus(data.error || 'Preview error');
+          logEvent('preview.error', data.error || 'Preview error');
+          return;
+        }
+        if (data.type === 'backend.status' && data.state === 'disconnected') {
+          authenticated = false;
+          elements.startButton.disabled = true;
+          elements.authStatus.textContent = 'Not authenticated';
+          setStatus(data.error || 'Disconnected');
+          logEvent('preview.disconnect', data.error || 'Disconnected');
+          return;
+        }
+        if (data.type === 'response.camera.data' && data.image) drawFrame(data.image);
+      });
+      socket.addEventListener('close', () => {
+        socket = null;
+        authenticated = false;
+        elements.connectButton.textContent = 'Connect Preview';
+        elements.startButton.disabled = true;
+        elements.authStatus.textContent = 'Not authenticated';
+        setStatus('Disconnected');
+      });
+      socket.addEventListener('error', () => setStatus('Preview error'));
+    }
+
+    function disconnectPreview() {
+      if (socket && socket.readyState === WebSocket.OPEN) sendPreview({ type: 'disconnect' });
+      if (socket) socket.close();
+    }
+
+    function sendPreview(payload) {
+      if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(payload));
+    }
+
+    async function startRecording() {
+      let address;
+      try { address = robotAddress(); } catch (error) { logEvent('input.error', error.message); return; }
+      const body = {
+        robot_ip: address,
+        auth_key: elements.authKey.value,
+        dialog: elements.dialogToggle.checked,
+        attention: elements.attentionToggle.checked,
+        users: elements.usersToggle.checked
+      };
+      const response = await fetch('/api/start', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        logEvent('backend.error', data.error || response.statusText);
+        return;
+      }
+      elements.startButton.disabled = true;
+      elements.stopButton.disabled = false;
+      elements.connectButton.disabled = true;
+      elements.dialogToggle.disabled = true;
+      elements.attentionToggle.disabled = true;
+      elements.usersToggle.disabled = true;
+      logEvent('recording.start', data.output_path);
+      refreshStatus();
+    }
+
+    async function stopRecording() {
+      await fetch('/api/stop', { method: 'POST' });
+      await refreshStatus();
+      await loadRecordings();
+    }
+
+    async function refreshStatus() {
+      try {
+        const response = await fetch('/api/status');
+        const data = await response.json();
+        elements.backendStatus.textContent = data.state;
+        elements.outputStatus.textContent = data.output_path || '-';
+        elements.frameStatus.textContent = String(data.video_frames || 0);
+        elements.audioStatus.textContent = String(data.audio_chunks || 0);
+        elements.durationStatus.textContent = formatDuration(data.duration || 0);
+        const backendError = data.error || data.robot_error || '';
+        if (backendError && backendError !== lastBackendError) {
+          lastBackendError = backendError;
+          logEvent('backend.error', backendError);
+        } else if (!backendError) {
+          lastBackendError = '';
+        }
+        if (data.state === 'recording') {
+          elements.statusDot.className = 'dot recording';
+          elements.statusText.textContent = 'Recording';
+          elements.startButton.disabled = true;
+          elements.stopButton.disabled = false;
+          elements.connectButton.disabled = true;
+          elements.dialogToggle.disabled = true;
+          elements.attentionToggle.disabled = true;
+          elements.usersToggle.disabled = true;
+        } else {
+          elements.stopButton.disabled = true;
+          elements.connectButton.disabled = false;
+          elements.dialogToggle.disabled = false;
+          elements.attentionToggle.disabled = false;
+          elements.usersToggle.disabled = false;
+          elements.startButton.disabled = !authenticated;
+          if (backendError) {
+            setStatus(backendError);
+          } else if (socket && authenticated) {
+            setStatus('Preview connected', 'connected');
+          }
+        }
+      } catch {}
+    }
+
+    async function loadRecordings() {
+      try {
+        const response = await fetch('/api/recordings');
+        const data = await response.json();
+        renderRecordings(data.recordings || []);
+      } catch {
+        elements.recordingsList.innerHTML = '<div class="empty">Could not load recordings.</div>';
+      }
+    }
+
+    function renderRecordings(recordings) {
+      const available = new Set(recordings.map((recording) => recording.id));
+      for (const id of Array.from(selectedRecordings)) {
+        if (!available.has(id)) selectedRecordings.delete(id);
+      }
+      if (selectedRecording && !available.has(selectedRecording)) {
+        selectedRecording = '';
+        elements.playbackTitle.textContent = 'Select a recording';
+        elements.playbackVideo.removeAttribute('src');
+        elements.playbackVideo.load();
+        clearWaveform('Select a recording');
+        clearDialog('Select a recording');
+      }
+      updateSelectionState();
+
+      if (recordings.length === 0) {
+        elements.recordingsList.innerHTML = '<div class="empty">No recordings found.</div>';
+        return;
+      }
+
+      elements.recordingsList.innerHTML = '';
+      for (const recording of recordings) {
+        const item = document.createElement('div');
+        item.className = 'recording-item';
+        if (recording.id === selectedRecording) item.classList.add('active');
+        if (selectedRecordings.has(recording.id)) item.classList.add('selected');
+        item.innerHTML = `
+          <label class="recording-select">
+            <input type="checkbox" ${selectedRecordings.has(recording.id) ? 'checked' : ''}>
+            <span>
+              <span class="recording-title">${escapeHtml(recording.name)}</span>
+              <span class="recording-meta">${escapeHtml(recording.size)}</span>
+            </span>
+          </label>
+          <button type="button" class="secondary">Play</button>
+        `;
+        const checkbox = item.querySelector('input');
+        const playButton = item.querySelector('button');
+        checkbox.addEventListener('change', () => {
+          if (checkbox.checked) selectedRecordings.add(recording.id);
+          else selectedRecordings.delete(recording.id);
+          item.classList.toggle('selected', checkbox.checked);
+          updateSelectionState();
+        });
+        playButton.addEventListener('click', () => selectRecording(recording));
+        elements.recordingsList.appendChild(item);
+      }
+    }
+
+    function updateSelectionState() {
+      const count = selectedRecordings.size;
+      elements.selectedCount.textContent = `${count} selected`;
+      elements.deleteRecordingsButton.disabled = count === 0;
+    }
+
+    async function deleteSelectedRecordings() {
+      const ids = Array.from(selectedRecordings);
+      if (ids.length === 0) return;
+      const names = ids.slice(0, 6).join(', ');
+      const suffix = ids.length > 6 ? `, and ${ids.length - 6} more` : '';
+      if (!confirm(`Delete ${ids.length} recording${ids.length === 1 ? '' : 's'}?\n\n${names}${suffix}`)) return;
+      elements.deleteRecordingsButton.disabled = true;
+      const response = await fetch('/api/recordings/delete', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ids })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        logEvent('delete.error', data.error || response.statusText);
+        updateSelectionState();
+        return;
+      }
+      for (const id of data.deleted || ids) selectedRecordings.delete(id);
+      if (selectedRecording && !selectedRecordings.has(selectedRecording) && ids.includes(selectedRecording)) {
+        selectedRecording = '';
+        elements.playbackTitle.textContent = 'Select a recording';
+        elements.playbackVideo.removeAttribute('src');
+        elements.playbackVideo.load();
+        clearWaveform('Select a recording');
+        clearDialog('Select a recording');
+      }
+      logEvent('recordings.delete', `${(data.deleted || ids).length} deleted`);
+      await loadRecordings();
+    }
+
+    function selectRecording(recording) {
+      selectedRecording = recording.id;
+      elements.playbackTitle.textContent = recording.name;
+      elements.playbackVideo.src = recording.video_url;
+      elements.playbackVideo.load();
+      elements.playbackVideo.play().catch(() => {});
+      loadWaveform(recording);
+      loadDialog(recording);
+      loadRecordings();
+    }
+
+    async function loadDialog(recording) {
+      const request = ++dialogRequest;
+      dialogTurns = [];
+      renderDialog();
+      elements.dialogStatus.textContent = 'Loading...';
+      try {
+        const response = await fetch(`/api/recordings/${encodeURIComponent(recording.id)}/dialog`);
+        const data = await response.json();
+        if (request !== dialogRequest) return;
+        if (!response.ok) throw new Error(data.error || response.statusText);
+        dialogTurns = data.turns || [];
+        elements.dialogStatus.textContent = dialogTurns.length ? `${dialogTurns.length} turns` : 'No dialog';
+        renderDialog();
+        drawWaveform();
+      } catch (error) {
+        if (request !== dialogRequest) return;
+        dialogTurns = [];
+        elements.dialogStatus.textContent = 'Unavailable';
+        elements.dialogList.innerHTML = '<div class="empty">Could not load dialog.</div>';
+        logEvent('dialog.error', error.message);
+        drawWaveform();
+      }
+    }
+
+    function clearDialog(status) {
+      dialogRequest += 1;
+      dialogTurns = [];
+      elements.dialogStatus.textContent = status;
+      elements.dialogList.innerHTML = '<div class="empty">No dialog loaded.</div>';
+      drawWaveform();
+    }
+
+    function renderDialog() {
+      if (!dialogTurns.length) {
+        elements.dialogList.innerHTML = '<div class="empty">No dialog for this recording.</div>';
+        return;
+      }
+      elements.dialogList.innerHTML = '';
+      for (const turn of dialogTurns) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'dialog-turn';
+        button.dataset.start = String(turn.video_start || 0);
+        button.innerHTML = `
+          <span>
+            <span class="dialog-speaker">${escapeHtml(turn.speaker || 'Unknown')}</span>
+            <span class="dialog-text">${escapeHtml(turn.text || '')}</span>
+          </span>
+          <span class="dialog-time">${formatGlobalTimestamp(turn.start_time)}</span>
+        `;
+        button.addEventListener('click', () => {
+          elements.playbackVideo.currentTime = Math.max(0, turn.video_start || 0);
+          elements.playbackVideo.play().catch(() => {});
+          updateDialogActive();
+          drawWaveform();
+        });
+        elements.dialogList.appendChild(button);
+      }
+      updateDialogActive();
+    }
+
+    function updateDialogActive() {
+      const current = elements.playbackVideo.currentTime || 0;
+      let active = null;
+      for (const turn of dialogTurns) {
+        const start = turn.video_start || 0;
+        const end = Math.max(start + 0.4, turn.video_end || start);
+        if (current >= start && current <= end) active = turn;
+      }
+      for (const button of elements.dialogList.querySelectorAll('.dialog-turn')) {
+        const start = Number(button.dataset.start || 0);
+        button.classList.toggle('active', !!active && Math.abs(start - (active.video_start || 0)) < 0.001);
+      }
+    }
+
+    async function loadWaveform(recording) {
+      const request = ++waveformRequest;
+      waveformData = null;
+      waveformMessage = 'Loading waveform...';
+      drawWaveform();
+      try {
+        const response = await fetch(`/api/recordings/${encodeURIComponent(recording.id)}/waveform`);
+        const data = await response.json();
+        if (request !== waveformRequest) return;
+        if (!response.ok) throw new Error(data.error || response.statusText);
+        waveformData = data;
+        waveformMessage = '';
+        drawWaveform();
+      } catch (error) {
+        if (request !== waveformRequest) return;
+        waveformData = null;
+        waveformMessage = 'Waveform unavailable';
+        logEvent('waveform.error', error.message);
+        drawWaveform();
+      }
+    }
+
+    function clearWaveform(status) {
+      waveformRequest += 1;
+      waveformData = null;
+      waveformMessage = status;
+      drawWaveform();
+    }
+
+    function setWaveformZoom(value) {
+      waveformZoom = Math.max(1, Math.min(16, Number(value) || 1));
+      elements.waveformZoom.value = String(waveformZoom);
+      drawWaveform();
+    }
+
+    function zoomWaveformFromWheel(event) {
+      if (!waveformData) return;
+      event.preventDefault();
+      const factor = event.deltaY < 0 ? 1.2 : 1 / 1.2;
+      setWaveformZoom(waveformZoom * factor);
+    }
+
+    function drawWaveformLoop() {
+      drawWaveform();
+      updateDialogActive();
+      requestAnimationFrame(drawWaveformLoop);
+    }
+
+    function resizeCanvas(canvas) {
+      const rect = canvas.getBoundingClientRect();
+      const dpr = Math.max(1, window.devicePixelRatio || 1);
+      const width = Math.max(1, Math.round(rect.width * dpr));
+      const height = Math.max(1, Math.round(rect.height * dpr));
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
+      }
+      return { width: width / dpr, height: height / dpr, dpr };
+    }
+
+    function drawWaveform() {
+      const { width, height, dpr } = resizeCanvas(elements.waveformCanvas);
+      waveformCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      waveformCtx.clearRect(0, 0, width, height);
+      waveformCtx.fillStyle = '#f8fafc';
+      waveformCtx.fillRect(0, 0, width, height);
+
+      if (!waveformData || !Array.isArray(waveformData.channels) || waveformData.channels.length === 0) {
+        waveformCtx.fillStyle = '#667085';
+        waveformCtx.font = '600 13px system-ui, sans-serif';
+        waveformCtx.textAlign = 'center';
+        waveformCtx.textBaseline = 'middle';
+        waveformCtx.fillText(waveformMessage || 'No waveform', width / 2, height / 2);
+        return;
+      }
+
+      const left = 88;
+      const right = 10;
+      const topPadding = 10;
+      const gap = 10;
+      const trackHeight = (height - topPadding * 2 - gap) / 2;
+      const plotWidth = Math.max(1, width - left - right);
+      const colors = ['#0f766e', '#475467'];
+      const duration = elements.playbackVideo.duration || waveformData.duration || 0;
+      const windowRange = waveformWindow(duration);
+
+      waveformData.channels.slice(0, 2).forEach((channel, channelIndex) => {
+        const top = topPadding + channelIndex * (trackHeight + gap);
+        const center = top + trackHeight / 2;
+        const amp = Math.max(1, trackHeight / 2 - 8);
+        const points = channel.points || [];
+
+        waveformCtx.fillStyle = '#ffffff';
+        waveformCtx.fillRect(left, top, plotWidth, trackHeight);
+        waveformCtx.strokeStyle = '#d0d5dd';
+        waveformCtx.lineWidth = 1;
+        waveformCtx.strokeRect(left, top, plotWidth, trackHeight);
+        waveformCtx.beginPath();
+        waveformCtx.moveTo(left, center);
+        waveformCtx.lineTo(left + plotWidth, center);
+        waveformCtx.stroke();
+
+        waveformCtx.fillStyle = '#344054';
+        waveformCtx.font = '650 12px system-ui, sans-serif';
+        waveformCtx.textAlign = 'left';
+        waveformCtx.textBaseline = 'middle';
+        waveformCtx.fillText(channel.name || `Track ${channelIndex + 1}`, 10, center);
+
+        if (points.length === 0) return;
+        waveformCtx.strokeStyle = colors[channelIndex] || '#0f766e';
+        waveformCtx.beginPath();
+        for (let x = 0; x < plotWidth; x += 1) {
+          const startTime = timeFromX(x, left, plotWidth, windowRange);
+          const endTime = timeFromX(x + 1, left, plotWidth, windowRange);
+          const start = Math.max(0, Math.floor(startTime / waveformData.bucket_seconds));
+          const end = Math.max(start + 1, Math.ceil(endTime / waveformData.bucket_seconds));
+          let min = 0;
+          let max = 0;
+          for (let i = start; i < Math.min(end, points.length); i += 1) {
+            min = Math.min(min, points[i][0] || 0);
+            max = Math.max(max, points[i][1] || 0);
+          }
+          waveformCtx.moveTo(left + x, center - max * amp);
+          waveformCtx.lineTo(left + x, center - min * amp);
+        }
+        waveformCtx.stroke();
+      });
+
+      drawDialogSegments(left, topPadding, gap, trackHeight, plotWidth, duration, windowRange);
+
+      if (duration > 0) {
+        const x = xFromTime(elements.playbackVideo.currentTime || 0, left, plotWidth, windowRange);
+        if (x >= left && x <= left + plotWidth) {
+          waveformCtx.strokeStyle = '#b42318';
+          waveformCtx.lineWidth = 2;
+          waveformCtx.beginPath();
+          waveformCtx.moveTo(x, topPadding);
+          waveformCtx.lineTo(x, height - topPadding);
+          waveformCtx.stroke();
+        }
+      }
+    }
+
+    function drawDialogSegments(left, topPadding, gap, trackHeight, plotWidth, duration, windowRange) {
+      if (duration <= 0 || !dialogTurns.length) return;
+      for (const turn of dialogTurns) {
+        const start = Math.max(0, turn.video_start || 0);
+        const end = Math.max(start + 0.1, turn.video_end || start);
+        if (end < windowRange.start || start > windowRange.end) continue;
+        const x1 = Math.max(left, xFromTime(start, left, plotWidth, windowRange));
+        const x2 = Math.min(left + plotWidth, xFromTime(end, left, plotWidth, windowRange));
+        const channelIndex = isRobotTurn(turn) ? 1 : 0;
+        const top = topPadding + channelIndex * (trackHeight + gap);
+        waveformCtx.fillStyle = dialogColor(turn);
+        waveformCtx.fillRect(x1, top, Math.max(2, x2 - x1), trackHeight);
+      }
+    }
+
+    function isRobotTurn(turn) {
+      return String(turn.role || turn.speaker || '').toLowerCase() === 'robot';
+    }
+
+    function dialogColor(turn) {
+      return isRobotTurn(turn)
+        ? 'rgba(71, 84, 103, .26)'
+        : 'rgba(15, 118, 110, .24)';
+    }
+
+    function waveformWindow(duration) {
+      if (!duration || duration <= 0 || waveformZoom <= 1) return { start: 0, end: duration || 0 };
+      const visible = duration / waveformZoom;
+      const center = Math.max(visible / 2, Math.min(duration - visible / 2, elements.playbackVideo.currentTime || 0));
+      return { start: center - visible / 2, end: center + visible / 2 };
+    }
+
+    function xFromTime(time, left, plotWidth, windowRange) {
+      const span = Math.max(0.001, windowRange.end - windowRange.start);
+      return left + ((time - windowRange.start) / span) * plotWidth;
+    }
+
+    function timeFromX(x, left, plotWidth, windowRange) {
+      const span = Math.max(0.001, windowRange.end - windowRange.start);
+      return windowRange.start + (x / plotWidth) * span;
+    }
+
+    function formatTimestamp(seconds) {
+      const total = Math.max(0, Math.floor(seconds || 0));
+      const minutes = Math.floor(total / 60);
+      const secs = total % 60;
+      return `${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+    }
+
+    function formatGlobalTimestamp(seconds) {
+      const value = Number(seconds);
+      if (!Number.isFinite(value) || value <= 0) return '--:--';
+      const date = new Date(value * 1000);
+      return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    }
+
+    function seekFromWaveform(event) {
+      if (!waveformData) return;
+      const rect = elements.waveformCanvas.getBoundingClientRect();
+      const left = 88;
+      const right = 10;
+      const plotWidth = Math.max(1, rect.width - left - right);
+      const x = event.clientX - rect.left;
+      if (x < left || x > rect.width - right) return;
+      const duration = elements.playbackVideo.duration || waveformData.duration || 0;
+      if (duration <= 0) return;
+      const windowRange = waveformWindow(duration);
+      elements.playbackVideo.currentTime = timeFromX(x - left, left, plotWidth, windowRange);
+      drawWaveform();
+    }
+
+    function drawFrame(base64Image) {
+      const img = new Image();
+      img.onload = () => {
+        resizeCameraCanvas(img.naturalWidth, img.naturalHeight);
+        ctx.fillStyle = '#111827';
+        ctx.fillRect(0, 0, elements.cameraCanvas.width, elements.cameraCanvas.height);
+        ctx.save();
+        ctx.translate(elements.cameraCanvas.width, 0);
+        ctx.scale(-1, 1);
+        ctx.drawImage(img, 0, 0);
+        ctx.restore();
+      };
+      img.src = base64Image.startsWith('data:') ? base64Image : `data:image/jpeg;base64,${base64Image}`;
+    }
+
+    function resizeCameraCanvas(width, height) {
+      if (!width || !height) return;
+      if (elements.cameraCanvas.width !== width || elements.cameraCanvas.height !== height) {
+        elements.cameraCanvas.width = width;
+        elements.cameraCanvas.height = height;
+        elements.cameraCanvasWrap.style.setProperty('--camera-aspect', `${width} / ${height}`);
+      }
+    }
+
+    function drawPlaceholder() {
+      resizeCameraCanvas(1280, 720);
+      ctx.fillStyle = '#111827';
+      ctx.fillRect(0, 0, elements.cameraCanvas.width, elements.cameraCanvas.height);
+      ctx.fillStyle = '#e5e7eb';
+      ctx.font = '600 30px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('Camera feed', elements.cameraCanvas.width / 2, elements.cameraCanvas.height / 2);
+    }
+
+    function setStatus(text, state = '') {
+      elements.statusText.textContent = text;
+      elements.statusDot.className = state === 'connected' ? 'dot connected' : 'dot';
+    }
+
+    function formatDuration(seconds) {
+      const total = Math.floor(seconds);
+      return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+    }
+
+    function escapeHtml(value) {
+      return String(value).replace(/[&<>"']/g, (char) => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;'
+      }[char]));
+    }
+
+    function logEvent(name, detail = '') {
+      events += 1;
+      elements.eventCount.textContent = String(events);
+      const entry = document.createElement('div');
+      entry.className = 'log-entry';
+      const title = document.createElement('strong');
+      title.textContent = name;
+      const meta = document.createElement('span');
+      meta.textContent = detail ? `${new Date().toLocaleTimeString()} - ${detail}` : new Date().toLocaleTimeString();
+      entry.append(title, meta);
+      elements.eventLog.prepend(entry);
+      while (elements.eventLog.children.length > 50) elements.eventLog.lastElementChild.remove();
+    }
+  </script>
+</body>
+</html>

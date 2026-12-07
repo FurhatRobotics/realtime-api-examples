@@ -1,27 +1,62 @@
-# Examples for the Python Furhat Realtime API Client
+# Python examples for Furhat 3.0
 
-Install the Furhat Realtime API Client with pip:
+Start a Furhat 3.0 robot or Virtual Furhat and enable Realtime API access for
+the computer running the examples. These examples use version 3.0 of
+`furhat-realtime-api` and Python 3.9 or later.
 
+If you have a copy of the 3.0 client wheel, install it with pip.
+
+```sh
+python -m pip install ./furhat_realtime_api-3.0-py3-none-any.whl
 ```
-pip install furhat_realtime_api
+
+When version 3.0 is available on [PyPI](https://pypi.org/project/furhat-realtime-api/),
+install it with `python -m pip install "furhat-realtime-api==3.0"`.
+
+Run the introductory demo with Virtual Furhat on the same computer.
+
+```sh
+python python/hello_world.py
 ```
 
-To run examples with OpenAI, you need to configure your api key. Create a file called `.env` with the following contents:
+For a robot on the network, pass its IP address and an access key if one is
+required by the robot's Realtime API settings.
 
+```sh
+python python/hello_world.py --host 192.168.0.52 --auth-key YOUR_FURHAT_ACCESS_KEY
 ```
+
+## Examples
+
+| Script | What it demonstrates |
+| --- | --- |
+| [hello_world.py](hello_world.py) | Query the robot's system, voices, faces and users, prepare speech, and control the LEDs with the synchronous client. |
+| [openai_simple.py](openai_simple.py) | Run a turn-based chatbot using Furhat speech recognition and synthesis. |
+| [openai_async.py](openai_async.py) | Handle listening and speech events, cancel stale chatbot requests, and let the user interrupt the robot. |
+| [openai_realtime.py](openai_realtime.py) | Stream mono microphone audio to OpenAI Realtime and play its audio responses on Furhat. |
+| [openai_realtime_vision.py](openai_realtime_vision.py) | Add a recent Furhat camera frame when the user starts speaking. Run this example with a physical robot for live camera frames. |
+
+## Run the OpenAI examples
+
+Install the extra dependencies.
+
+```sh
+python -m pip install openai python-dotenv "websockets>=14"
+```
+
+Set `OPENAI_API_KEY` in your environment or put it in a `.env` file next to the
+Python scripts.
+
+```dotenv
 OPENAI_API_KEY=your_openai_api_key_here
 ```
 
-There are a couple of examples in this repo:
+For example, run the speech-to-speech bridge and use Ctrl+C to stop it.
 
-- `hello_world.py` – A demo that showcases Furhat’s voices, faces, and LED lights, using the synchronous client.
-- `openai_simple.py` – A simple synchronous chatbot loop using OpenAI and Furhat.
-- `openai_async.py` – An asynchronous chatbot using OpenAI and Furhat, handling events with asyncio. This allows for somewhat better turn-taking with less interruptions. 
-- `openai_realtime.py` – A bridge between OpenAI's realtime voice interaction and Furhat using the audio send/recieve endpoints. 
-- `openai_realtime_vision.py` – Same as `openai_realtime.py`, but with vision capabilities. Images captured by the robot are sent to the realtime voice interaction model.
-
-For all examples. you can provide the host (ip address) of the robot (default `127.0.0.1`, for SDK), as well as an optional authentication key (depending on the Realtime security settings) as command-line arguments. For example:
-
+```sh
+python python/openai_realtime.py --host 192.168.0.52
 ```
-python hello_world --host=192.168.0.52 --auth_key==mykey123
-```
+
+The two Realtime scripts use the current OpenAI Realtime WebSocket interface.
+The vision script sends a camera image to OpenAI at the start of each user turn.
+See the [OpenAI Realtime WebSocket guide](https://developers.openai.com/api/docs/guides/realtime-websocket).

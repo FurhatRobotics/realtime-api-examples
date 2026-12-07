@@ -1,166 +1,148 @@
-import os
-import json
-import asyncio
-import websockets
-import signal
-from dotenv import load_dotenv
-from furhat_realtime_api import AsyncFurhatClient, Events
 import argparse
-import logging
+import asyncio
+import json
+import os
+
+from dotenv import load_dotenv
+import websockets
+
+from furhat_realtime_api import AsyncFurhatClient, Events
+
+
+SAMPLE_RATE = 24000
+
 
 class OpenAIRealtimeFurhatBridge:
-    def __init__(self, host: str = "127.0.0.1", auth_key = None):
-        load_dotenv(override=True)
-        self.url = "wss://api.openai.com/v1/realtime?model=gpt-realtime"
-        self.headers = {
-            "Authorization": "Bearer " + os.environ.get("OPENAI_API_KEY"),
-            "OpenAI-Beta": "realtime=v1"
-        }
-        self.user_turn = False
-        self.output_started = False
+    def __init__(self, host: str, auth_key=None, *, vision=False):
+        self.furhat = AsyncFurhatClient(host, auth_key=auth_key)
+        self.vision = vision
+        self.camera_image = None
         self.ws = None
-        self.host = host
-        self.instruction = "You are a friendly robot speaking English, looking for a nice little chat."
-        self.stop_event = asyncio.Event()
-        self.shutting_down = False
-        self.furhat = AsyncFurhatClient(self.host, auth_key=auth_key)
-        #self.furhat.set_logging_level(logging.DEBUG)
+        self.listening = False
+        self.streaming = False
+        self.playing = False
+
         self.furhat.add_handler(Events.response_speak_end, self.furhat_speak_end)
         self.furhat.add_handler(Events.response_audio_data, self.furhat_microphone_data)
+        if vision:
+            self.furhat.add_handler(Events.response_camera_data, self.furhat_camera_data)
 
-    def setup_signal_handlers(self):
-        """Setup signal handlers for graceful shutdown"""
-        def signal_handler(signum, frame):
-            print(f"\nReceived signal {signum}, shutting down gracefully...")
-            asyncio.create_task(self.shutdown())
-        # Handle Ctrl+C (SIGINT) and SIGTERM
-        signal.signal(signal.SIGINT, signal_handler)
-        if hasattr(signal, 'SIGTERM'):
-            signal.signal(signal.SIGTERM, signal_handler)
+    async def send_openai(self, event_type, **fields):
+        await self.ws.send(json.dumps({"type": event_type, **fields}))
 
-    async def shutdown(self):
-        """Graceful shutdown"""
-        if self.shutting_down:
+    async def start_listening(self):
+        if self.ws is None or self.listening:
             return
-        
-        self.shutting_down = True
-        print("Initiating shutdown...")
-        
+
+        self.listening = True
+        await self.furhat.request_audio_start(sample_rate=SAMPLE_RATE, mic_channels=1)
+
+    async def furhat_speak_end(self, event):
+        # OpenAI finishes generating before the robot has played its buffered audio.
+        if self.playing:
+            self.playing = False
+            await self.start_listening()
+
+    async def furhat_microphone_data(self, event):
+        microphone = event.get("microphone")
+        if self.ws is not None and self.listening and microphone:
+            await self.send_openai("input_audio_buffer.append", audio=microphone)
+
+    async def furhat_camera_data(self, event):
+        self.camera_image = event.get("image")
+
+    async def send_camera_image(self):
+        if self.camera_image:
+            await self.send_openai("conversation.item.create", item={
+                "type": "message",
+                "role": "user",
+                "content": [{"type": "input_image", "image_url": f"data:image/jpeg;base64,{self.camera_image}"}],
+            })
+
+    async def handle_openai_event(self, event):
+        event_type = event["type"]
+        if event_type == "session.created":
+            pcm = {"type": "audio/pcm", "rate": SAMPLE_RATE}
+            await self.send_openai("session.update", session={
+                "type": "realtime",
+                "instructions": "You are a friendly robot speaking English. Keep replies brief and conversational.",
+                "output_modalities": ["audio"],
+                "audio": {
+                    "input": {"format": pcm, "turn_detection": {"type": "server_vad"}},
+                    "output": {"format": pcm},
+                },
+            })
+        elif event_type == "session.updated":
+            await self.furhat.request_attend_user(user_id="closest")
+            await self.send_openai("response.create", response={
+                "instructions": "Greet the user briefly and ask how they are.",
+            })
+        elif event_type == "response.created":
+            if self.listening:
+                self.listening = False
+                await self.furhat.request_audio_stop()
+        elif event_type == "response.output_audio.delta":
+            if not self.streaming:
+                await self.furhat.request_speak_audio_start(sample_rate=SAMPLE_RATE, lipsync=True)
+                self.streaming = True
+                self.playing = True
+            await self.furhat.request_speak_audio_data(event["delta"])
+        elif event_type == "response.output_audio.done":
+            if self.streaming:
+                self.streaming = False
+                await self.furhat.request_speak_audio_end()
+        elif event_type == "response.done":
+            response = event["response"]
+            if response["status"] == "failed":
+                error = (response.get("status_details") or {}).get("error") or {}
+                raise RuntimeError(error.get("message", "OpenAI Realtime response failed"))
+            if not self.playing:
+                await self.start_listening()
+        elif event_type == "input_audio_buffer.speech_started":
+            await self.send_camera_image()
+        elif event_type == "error":
+            raise RuntimeError(event["error"]["message"])
+
+    async def run(self, api_key):
+        url = "wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1"
+        await self.furhat.connect()
         try:
-            await self.furhat.request_audio_stop()
-            await self.furhat.request_speak_stop()
-        except Exception as e:
-            print(f"Error during Furhat shutdown: {e}")
-        
-        self.stop_event.set()
-
-    async def furhat_speak_end(self, data):
-        # This is called when Furhat finishes speaking
-        self.user_turn = True
-        await self.furhat.request_audio_start(sample_rate=24000, microphone=True, speaker=False)
-
-    async def furhat_microphone_data(self, data):
-        # This is called when Furhat received user audio
-        # We only send audio data to OpenAI if it's the user's turn and not shutting down
-        if self.user_turn and self.ws and not self.shutting_down:
-            await self.ws.send(json.dumps({
-                "type": "input_audio_buffer.append",
-                "audio": data.get("microphone")
-            }))
-
-    async def session_created(self):
-        # This is called when the OpenAI session is created
-        # We ask OpenAI to create the initial response
-        await self.ws.send(json.dumps({
-            "type": "session.update",
-            "session": {
-                "instructions": self.instruction,
-                #"turn_detection": {
-                #    "type": "semantic_vad"
-                #}
-            }
-        }))
-        await self.furhat.request_attend_user()
-        await self.ws.send(json.dumps({
-            "type": "response.create"
-        }))
-
-    async def response_created(self, data):
-        # This is called when OpenAI has created a response and is ready to speak
-        await self.furhat.request_audio_stop()
-        self.user_turn = False
-
-    async def response_audio_delta(self, data):
-        # This is called when OpenAI sends a delta of audio data
-        if not self.output_started:
-            await self.furhat.request_speak_audio_start(sample_rate=24000, lipsync=True)
-            self.output_started = True
-        delta = data.get("delta")
-        await self.furhat.request_speak_audio_data(delta)
-
-    async def response_audio_done(self, data):
-        # This is called when OpenAI has finished sending audio data
-        await self.furhat.request_speak_audio_end()
-        self.output_started = False
-
-    async def monitor_input(self):
-        """Monitor for Enter key press to stop the program"""
-        loop = asyncio.get_event_loop()
-        await loop.run_in_executor(None, input, "Press Enter to stop the program...\n")
-        self.shutting_down = True
-        await self.furhat.request_audio_stop()
-        await self.furhat.request_speak_stop()
-        self.stop_event.set()
-
-    async def websocket_handler(self):
-        """Handle Realtime connection"""
-        async with websockets.connect(
-            self.url,
-            additional_headers=self.headers
-        ) as ws:
-            self.ws = ws
-            while not self.stop_event.is_set():
-                try:
-                    message = await asyncio.wait_for(ws.recv(), timeout=0.1)
-                    data = json.loads(message)
-                    #print("Received event:", data.get("type"))
-                    if data.get("type") == "session.created":
-                        await self.session_created()
-                    elif data.get("type") == "response.created":
-                        await self.response_created(data)
-                    elif data.get("type") == "response.audio.delta":
-                        await self.response_audio_delta(data)
-                    elif data.get("type") == "response.audio.done":
-                        await self.response_audio_done(data)
-                    elif data.get("type") == "error":
-                        print("Error from OpenAI:", data)
-                except asyncio.TimeoutError:
-                    continue
-                except websockets.exceptions.ConnectionClosed:
-                    break
-
-    async def run(self):
-        self.setup_signal_handlers()
-        print("Starting OpenAI Realtime Furhat Bridge...")
-        print("Press Ctrl+C to stop gracefully")
-        
-        try:
-            await self.furhat.connect()
-        except Exception as e:
-            print(f"Failed to connect to Furhat on {self.host}.")
-            exit(0)
-        
-        try:
-            await self.websocket_handler()
-        except Exception as e:
-            print(f"Error in main loop: {e}")
+            if self.vision:
+                await self.furhat.request_camera_start(max_fps=2)
+            async with websockets.connect(url, additional_headers={"Authorization": f"Bearer {api_key}"}) as ws:
+                self.ws = ws
+                async for message in ws:
+                    await self.handle_openai_event(json.loads(message))
         finally:
-            print("Shutting down...")
-            await self.furhat.disconnect()
-       
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--host", type=str, default="127.0.0.1", help="Furhat robot IP address")
-    parser.add_argument("--auth_key", type=str, default=None, help="Authentication key for Realtime API")
+            self.ws = None
+            try:
+                if self.furhat.is_connected:
+                    if self.vision:
+                        await self.furhat.request_camera_stop()
+                    await self.furhat.request_audio_stop()
+                    await self.furhat.request_speak_stop()
+            finally:
+                await self.furhat.disconnect()
+
+
+def main(*, vision=False):
+    parser = argparse.ArgumentParser(description="Bridge OpenAI Realtime voice and Furhat.")
+    parser.add_argument("--host", default="127.0.0.1", help="Furhat robot IP address")
+    parser.add_argument("--auth-key", "--auth_key", help="Realtime API access key")
     args = parser.parse_args()
-    asyncio.run(OpenAIRealtimeFurhatBridge(args.host, auth_key=args.auth_key).run())
+
+    load_dotenv()
+    api_key = os.environ.get("OPENAI_API_KEY")
+    if not api_key:
+        parser.error("Set OPENAI_API_KEY in the environment or in .env")
+
+    print("Press Ctrl+C to stop.")
+    bridge = OpenAIRealtimeFurhatBridge(args.host, args.auth_key, vision=vision)
+    try:
+        asyncio.run(bridge.run(api_key))
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()

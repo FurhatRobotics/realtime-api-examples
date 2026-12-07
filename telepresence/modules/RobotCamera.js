@@ -8,24 +8,20 @@ export class RobotCameraManager {
         this.robotcamOverlay = document.getElementById("robotcam_overlay");
         this.robotcamOverlayCtx = this.robotcamOverlay.getContext("2d");
         this.controls = document.getElementById("controls");
+        this.handlersInitialized = false;
+        this.cameraAspectRatio = 4 / 3;
     }
 
     resizeRobotcam() {
-        const aspectRatio = 640.0 / 480.0;
-        const maxHeight = window.innerHeight;
-        const maxWidth = window.innerWidth - CONFIG.ux.controlWidth;
-        const containerAspectRatio = maxWidth / maxHeight;
-
-        let camWidth, camHeight;
-        if (containerAspectRatio > aspectRatio) {
-            // Height is the limiting factor
-            camHeight = maxHeight - 5;
-            camWidth = Math.floor(aspectRatio * maxHeight) - 5;
-        } else {
-            // Width is the limiting factor
-            camWidth = maxWidth - 5;
-            camHeight = Math.floor(maxWidth / aspectRatio) - 5;
+        const maxHeight = this.robotcamContainer.clientHeight || window.innerHeight;
+        const maxWidth = this.robotcamContainer.clientWidth || Math.max(0, window.innerWidth - CONFIG.ux.controlWidth);
+        const margin = 5;
+        if (maxWidth <= margin || maxHeight <= margin) {
+            return;
         }
+
+        const camWidth = Math.floor(Math.min(maxWidth - margin, (maxHeight - margin) * this.cameraAspectRatio));
+        const camHeight = Math.max(1, Math.floor(camWidth / this.cameraAspectRatio));
         this.robotcam.style.width = camWidth + "px";
         this.robotcam.style.height = camHeight + "px";
 
@@ -35,8 +31,8 @@ export class RobotCameraManager {
         this.robotcamOverlay.style.width = this.robotcam.style.width;
         this.robotcamOverlay.style.height = this.robotcam.style.height;
         
-        this.robotcam.style.left = maxWidth / 2 - this.robotcam.clientWidth / 2 + "px";
-        this.robotcam.style.top = maxHeight / 2 - this.robotcam.clientHeight / 2 + "px";
+        this.robotcam.style.left = maxWidth / 2 - camWidth / 2 + "px";
+        this.robotcam.style.top = maxHeight / 2 - camHeight / 2 + "px";
         this.robotcamOverlay.style.left = this.robotcam.style.left;
         this.robotcamOverlay.style.top = this.robotcam.style.top;
 
@@ -44,29 +40,59 @@ export class RobotCameraManager {
     }
 
     userRect(user) {
-        if (!user || !user.camera) {
+        if (!user || !user.face) {
             return { x: 0, y: 0, w: 0, h: 0 };
         }
-        const cameraW = 640 * (this.robotcamOverlay.height / 480)
-        const offsetX = (this.robotcamOverlay.width - cameraW) / 2
-        const x = ((640-user.camera.x-user.camera.w) / 640) * cameraW + offsetX;
-        const y = (user.camera.y / 480) * this.robotcamOverlay.height;
-        const w = (user.camera.w / 640) * cameraW;
-        const h = (user.camera.h / 480) * this.robotcamOverlay.height;
-        return { x, y, w, h }
+        const { width, height } = this.robotcamOverlay;
+        return {
+            x: user.face.x * width,
+            y: user.face.y * height,
+            w: user.face.w * width,
+            h: user.face.h * height,
+        };
     }      
+
+    drawUserIdLabel(user, rect, color) {
+        if (!user.face || user.id === undefined || user.id === null) {
+            return;
+        }
+
+        const ctx = this.robotcamOverlayCtx;
+        const label = String(user.id);
+        const paddingX = 8;
+        const labelHeight = 24;
+        const labelGap = 3;
+
+        ctx.save();
+        ctx.font = "700 14px Arial, sans-serif";
+        ctx.textBaseline = "middle";
+
+        const labelWidth = Math.ceil(ctx.measureText(label).width) + paddingX * 2;
+        const maxX = Math.max(0, this.robotcamOverlay.width - labelWidth);
+        const labelX = Math.min(Math.max(0, rect.x), maxX);
+        const labelY = rect.y - labelHeight - labelGap >= 0
+            ? rect.y - labelHeight - labelGap
+            : Math.min(rect.y + labelGap, this.robotcamOverlay.height - labelHeight);
+
+        ctx.fillStyle = color;
+        ctx.fillRect(labelX, labelY, labelWidth, labelHeight);
+        ctx.fillStyle = "#ffffff";
+        ctx.fillText(label, labelX + paddingX, labelY + labelHeight / 2);
+        ctx.restore();
+    }
       
     drawUsers() {
         this.robotcamOverlayCtx.clearRect(0, 0, this.robotcamOverlay.width, this.robotcamOverlay.height);
         for (const user of this.currentUsers) {
-            const { x, y, w, h } = this.userRect(user);
+            const rect = this.userRect(user);
             if (user.attended) {
                 this.robotcamOverlayCtx.strokeStyle = 'purple';
             } else {
                 this.robotcamOverlayCtx.strokeStyle = 'orange';
             }
             this.robotcamOverlayCtx.lineWidth = 4;
-            this.robotcamOverlayCtx.strokeRect(x, y, w, h);
+            this.robotcamOverlayCtx.strokeRect(rect.x, rect.y, rect.w, rect.h);
+            this.drawUserIdLabel(user, rect, this.robotcamOverlayCtx.strokeStyle);
         }
     }      
 
@@ -104,9 +130,26 @@ export class RobotCameraManager {
         }
     }
 
-    handleCameraFrame(data) {
+    handleCameraFrame(data, timestamp) {
+        if (Number.isFinite(timestamp)) {
+            CONFIG.state.latestCameraTimestamp = timestamp;
+        }
+        const wasHidden = this.robotcam.hidden;
         const imageUrl = `data:image/jpeg;base64,${data}`;
         this.robotcam.src = imageUrl;
+        this.robotcam.hidden = false;
+        if (wasHidden) {
+            this.resizeRobotcam();
+            this.drawUsers();
+        }
+    }
+
+    resetFrame() {
+        this.currentUsers = [];
+        CONFIG.state.latestCameraTimestamp = null;
+        this.robotcam.removeAttribute("src");
+        this.robotcam.hidden = true;
+        this.robotcamOverlayCtx.clearRect(0, 0, this.robotcamOverlay.width, this.robotcamOverlay.height);
     }
 
     handleOverlayClick(event) {
@@ -125,10 +168,23 @@ export class RobotCameraManager {
     }
 
     setupEventHandlers() {
+        if (this.handlersInitialized) return;
+        this.handlersInitialized = true;
         this.robotcamOverlay.addEventListener("click", (event) => this.handleOverlayClick(event));
-        window.addEventListener('resize', () => this.resizeRobotcam());
+        this.robotcam.addEventListener("load", () => {
+            const { naturalWidth, naturalHeight } = this.robotcam;
+            if (naturalHeight && naturalWidth / naturalHeight !== this.cameraAspectRatio) {
+                this.cameraAspectRatio = naturalWidth / naturalHeight;
+                this.resizeRobotcam();
+                this.drawUsers();
+            }
+        });
+        window.addEventListener('resize', () => {
+            this.resizeRobotcam();
+            this.drawUsers();
+        });
         CONFIG.eventBus.on('response.users.data', (event) => this.updateUsers(event.users));
-        CONFIG.eventBus.on('response.camera.data', (event) => this.handleCameraFrame(event.image));
+        CONFIG.eventBus.on('response.camera.data', (event) => this.handleCameraFrame(event.image, event.timestamp));
     }
 
     init() {
@@ -137,4 +193,3 @@ export class RobotCameraManager {
     }
 
 }
-
